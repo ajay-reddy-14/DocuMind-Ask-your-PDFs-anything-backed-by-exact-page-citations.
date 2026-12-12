@@ -1,8 +1,10 @@
 import axios from 'axios';
 
 // Axios instance with credentials (cookies) sent automatically
+const apiBaseUrl = import.meta.env.VITE_API_URL?.replace(/\/+$/, '') || '/api';
+
 const api = axios.create({
-  baseURL: '/api',
+  baseURL: apiBaseUrl,
   withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
