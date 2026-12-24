@@ -5,11 +5,16 @@ CREATE EXTENSION IF NOT EXISTS vector;
 -- Prisma stores it as Unsupported("vector(768)") in the schema.
 -- This migration creates it correctly so pgvector functions work.
 
--- If running this manually AFTER `prisma migrate dev` has already created the
--- document_chunks table without the embedding column, run:
---   ALTER TABLE document_chunks ADD COLUMN embedding vector(768);
+-- Apply after Prisma creates the document_chunks table.
+ALTER TABLE document_chunks ADD COLUMN IF NOT EXISTS embedding vector(768);
 
--- Create an IVFFlat index for fast cosine-similarity search.
+-- Preserve legacy rows while excluding them from searches using the new model.
+ALTER TABLE document_chunks ADD COLUMN IF NOT EXISTS embedding_model TEXT;
+CREATE INDEX IF NOT EXISTS document_chunks_document_id_embedding_model_idx
+  ON document_chunks (document_id, embedding_model);
+
+-- Optional IVFFlat index for future approximate cosine-similarity search.
+-- The current retriever uses exact search over the selected document.
 -- Adjust lists to sqrt(row_count) once the table has significant data.
 CREATE INDEX IF NOT EXISTS document_chunks_embedding_idx
   ON document_chunks

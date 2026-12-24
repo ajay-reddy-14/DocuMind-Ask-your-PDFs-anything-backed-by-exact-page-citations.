@@ -1,0 +1,53 @@
+name: DocuMind CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: documind
+          POSTGRES_PASSWORD: documind
+          POSTGRES_DB: documind
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U documind -d documind"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://documind:documind@localhost:5432/documind
+      SESSION_SECRET: ci-test-only-session-secret-at-least-32-characters
+      GEMINI_API_KEY: dummy-test-key
+      NODE_ENV: test
+      GEMINI_EMBEDDING_MODEL: gemini-embedding-2
+      EMBEDDING_DIMENSIONS: 768
+      RAG_SIMILARITY_THRESHOLD: 0.65
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run db:generate
+      - run: npm run build:server
+      - run: npm run build:client
+      - name: Initialize the disposable pgvector database
+        run: |
+          npx prisma db push --schema server/prisma/schema.prisma --skip-generate
+          docker exec -i "${{ job.services.postgres.id }}" psql -v ON_ERROR_STOP=1 -U documind -d documind < server/prisma/migrations/pgvector_setup.sql
+      - name: Run unit and pgvector integration tests
+        run: npm test --workspace=server
+        env:
+          RUN_DB_INTEGRATION_TESTS: '1'

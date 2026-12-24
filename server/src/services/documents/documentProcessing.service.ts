@@ -12,6 +12,7 @@ import fs from 'fs';
 import { prisma } from '../../config/database';
 import { textChunkingService } from './textChunking.service';
 import { embeddingService } from '../embeddings/embedding.service';
+import { vectorStoreService } from '../embeddings/vectorStore.service';
 
 class DocumentProcessingService {
   async processDocument(documentId: string): Promise<void> {
@@ -31,6 +32,7 @@ class DocumentProcessingService {
 
       // 2. Chunk
       const chunks = textChunkingService.chunkPages(pages);
+      if (chunks.length === 0) throw new Error('No indexable text found in the PDF.');
 
       // 3. Generate embeddings in batches and store
       await this.storeChunks(documentId, chunks);
@@ -106,24 +108,8 @@ class DocumentProcessingService {
       const contents = batch.map((c) => c.content);
       const embeddings = await embeddingService.embedBatch(contents);
 
-      // Insert each chunk with its embedding using raw SQL (pgvector)
       for (let j = 0; j < batch.length; j++) {
-        const chunk = batch[j];
-        const embedding = embeddings[j];
-        const vectorLiteral = `[${embedding.join(',')}]`;
-
-        await prisma.$executeRaw`
-          INSERT INTO document_chunks (id, document_id, chunk_index, content, page_number, embedding, created_at)
-          VALUES (
-            gen_random_uuid(),
-            ${documentId}::uuid,
-            ${chunk.chunkIndex},
-            ${chunk.content},
-            ${chunk.pageNumber},
-            ${vectorLiteral}::vector,
-            NOW()
-          )
-        `;
+        await vectorStoreService.insertChunk(documentId, batch[j], embeddings[j]);
       }
     }
   }
