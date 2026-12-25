@@ -10,7 +10,7 @@
 |---|---|
 | 🔐 Authentication | Secure HTTP-only cookie sessions, bcrypt password hashing |
 | 📄 PDF Upload | Drag-and-drop, progress bar, 20 MB limit, PDF validation |
-| 🤖 RAG Pipeline | Embedding → exact, document-scoped pgvector cosine search → Gemini generation |
+| 🤖 RAG Pipeline | Document-scoped vector search or optional hybrid BM25 + reciprocal rank fusion → Gemini generation |
 | 💬 AI Chat | Document-grounded Q&A with validated retrieved-context references and page-level citations |
 | 📝 Summaries | Short, detailed, and bullet-point summaries in one click |
 | 🗂️ Chat History | Persistent conversations saved to PostgreSQL |
@@ -169,6 +169,9 @@ Exact pgvector cosine similarity search within the selected document/model
 (top 5 chunks, configurable threshold; 0.65 by default)
       │
       ▼
+Optional hybrid mode: fuse semantic and BM25 keyword ranks (RRF)
+      │
+      ▼
 Build grounded prompt with retrieved context + page numbers
       │
       ▼
@@ -179,6 +182,20 @@ Validate IDs against retrieved chunks, then return answer + page references
 ```
 
 ---
+
+## RAG evaluation and hybrid search
+
+DocuMind includes a reproducible, hand-labeled synthetic retrieval benchmark
+and a configurable hybrid retriever. Hybrid retrieval combines document-local
+BM25 lexical ranking and cosine similarity using reciprocal rank fusion.
+Set `RAG_RETRIEVAL_MODE=hybrid` in the server environment to try it; the
+default remains `vector` pending representative real-model evaluation.
+
+See [RAG evaluation and benchmark results](docs/rag-evaluation.md) for the
+baseline, comparison, metrics and commands. The fixture intentionally tests
+identifier rescue and does not measure production AI accuracy. An explicitly
+designated disposable database is required; optional `--live` mode calls the
+configured Gemini embedding API on the synthetic dataset only.
 
 ## Migrating existing installations
 
