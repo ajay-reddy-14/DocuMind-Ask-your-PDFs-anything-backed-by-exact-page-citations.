@@ -60,12 +60,15 @@ model DocumentChunk {
   pageNumber Int                          @map("page_number")
   // The embedding column is added via raw SQL migration (pgvector type)
   // We store it as Unsupported to tell Prisma to leave it alone
-  embedding  Unsupported("vector(768)")?
+  embedding      Unsupported("vector(768)")?
+  // Null means a legacy/unversioned vector: never compare it with a new model.
+  embeddingModel String? @map("embedding_model")
   createdAt  DateTime                     @default(now()) @map("created_at")
 
   document Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
 
   @@index([documentId])
+  @@index([documentId, embeddingModel])
   @@map("document_chunks")
 }
 

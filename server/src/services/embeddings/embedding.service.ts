@@ -21,11 +21,15 @@ class EmbeddingService {
     const result = await this.genai.models.embedContent({
       model: env.GEMINI_EMBEDDING_MODEL,
       contents: text,
+      config: { outputDimensionality: env.EMBEDDING_DIMENSIONS },
     });
 
     const embedding = result.embeddings?.[0]?.values;
-    if (!embedding) {
-      throw new Error('Embedding generation returned no values.');
+    if (
+      !embedding || embedding.length !== env.EMBEDDING_DIMENSIONS ||
+      !embedding.every(Number.isFinite) || !embedding.some((value) => value !== 0)
+    ) {
+      throw new Error('Embedding API returned an invalid or incompatible embedding.');
     }
 
     return embedding;

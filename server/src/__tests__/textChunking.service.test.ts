@@ -10,12 +10,12 @@ describe('TextChunkingService', () => {
     expect(chunks).toEqual([]);
   });
 
-  it('skips pages whose cleaned content is <= 50 characters', () => {
+  it('retains short pages that may contain important facts', () => {
     const chunks = textChunkingService.chunkPages([
       { page: 1, text: 'Short title.' },
     ]);
 
-    expect(chunks).toEqual([]);
+    expect(chunks).toEqual([{ chunkIndex: 0, content: 'Short title.', pageNumber: 1 }]);
   });
 
   it('preserves page numbers and increments chunkIndex across pages without bleeding overlap', () => {
@@ -38,6 +38,19 @@ describe('TextChunkingService', () => {
     expect(page1Chunks.length).toBeGreaterThanOrEqual(2);
     expect(page2Chunks).toHaveLength(1);
     expect(page2Chunks[0].content).not.toContain('First page');
+  });
+
+  it('bounds oversized sentences and does not emit an overlap-only chunk', () => {
+    const text = 'x'.repeat(5200);
+    const chunks = textChunkingService.chunkPages([{ page: 7, text }]);
+    expect(chunks.map((chunk) => chunk.content.length)).toEqual([2800, 2800]);
+    expect(chunks[1].content.slice(0, 400)).toBe(chunks[0].content.slice(-400));
+    expect(chunks.every((chunk) => chunk.pageNumber === 7)).toBe(true);
+  });
+
+  it('does not repeat a page that exactly fits the character cap', () => {
+    const chunks = textChunkingService.chunkPages([{ page: 1, text: 'x'.repeat(2800) }]);
+    expect(chunks).toHaveLength(1);
   });
 
   it('strips control characters and collapses whitespace', () => {

@@ -1,23 +1,9 @@
 /**
- * Text Chunking Service
- *
- * Splits per-page text into overlapping chunks so the RAG retriever can
- * find relevant passages efficiently.
- *
- * Strategy:
- *   - Split on sentence boundaries (periods, question marks, exclamation marks)
- *   - Accumulate sentences until the chunk reaches TARGET_TOKENS
- *   - Carry the last OVERLAP_TOKENS worth of text into the next chunk
- *
- * Token approximation: ~4 characters per token (English prose average).
+ * Page-bounded, sentence-aware sliding windows. Tokens are approximated
+ * as four characters; the character cap applies even to very long sentences.
  */
-
-const CHARS_PER_TOKEN = 4;
-const TARGET_TOKENS = 700;
-const OVERLAP_TOKENS = 100;
-
-const TARGET_CHARS = TARGET_TOKENS * CHARS_PER_TOKEN;   // ~2800
-const OVERLAP_CHARS = OVERLAP_TOKENS * CHARS_PER_TOKEN;  // ~400
+const TARGET_CHARS = 700 * 4;
+const OVERLAP_CHARS = 100 * 4;
 
 interface PageText {
   page: number;
@@ -33,61 +19,46 @@ interface Chunk {
 class TextChunkingService {
   chunkPages(pages: PageText[]): Chunk[] {
     const chunks: Chunk[] = [];
-    let chunkIndex = 0;
     for (const { page, text } of pages) {
       const cleaned = this.cleanText(text);
-      if (!cleaned) continue;
-
-      const sentences = this.splitSentences(cleaned);
-      // Do not carry overlap across page boundaries so page citations remain accurate
-      let overlap = '';
-      let buffer = '';
-
-      for (const sentence of sentences) {
-        buffer += (buffer ? ' ' : '') + sentence;
-
-        if (buffer.length >= TARGET_CHARS) {
-          chunks.push({
-            chunkIndex: chunkIndex++,
-            content: buffer.trim(),
-            pageNumber: page,
-          });
-
-          // Keep the last OVERLAP_CHARS as context for the next chunk
-          overlap = buffer.slice(-OVERLAP_CHARS);
-          buffer = overlap;
+      let start = 0;
+      while (start < cleaned.length) {
+        const limit = Math.min(start + TARGET_CHARS, cleaned.length);
+        const end = limit === cleaned.length ? limit : this.findBoundary(cleaned, start, limit);
+        const content = cleaned.slice(start, end).trim();
+        if (content) {
+          chunks.push({ chunkIndex: chunks.length, content, pageNumber: page });
         }
-      }
-
-      // Flush remaining buffer as a chunk if it has meaningful content
-      if (buffer.trim().length > 50) {
-        chunks.push({
-          chunkIndex: chunkIndex++,
-          content: buffer.trim(),
-          pageNumber: page,
-        });
-        overlap = buffer.slice(-OVERLAP_CHARS);
+        if (end === cleaned.length) break;
+        // Keep up to 400 characters, without crossing page boundaries or
+        // producing an overlap-only trailing chunk.
+        const overlapStart = Math.max(start + 1, end - OVERLAP_CHARS);
+        const nextSpace = cleaned.indexOf(' ', overlapStart);
+        start = nextSpace >= overlapStart && nextSpace < end ? nextSpace + 1 : overlapStart;
       }
     }
-
     return chunks;
+  }
+
+  private findBoundary(text: string, start: number, limit: number): number {
+    const minimum = start + Math.floor(TARGET_CHARS * 0.75);
+    const tail = text.slice(minimum, limit);
+    // Prefer the last sentence boundary, then the last word boundary.
+    let sentenceEnd = -1;
+    for (const match of tail.matchAll(/[.!?](?=\s|$)/g)) {
+      sentenceEnd = minimum + match.index! + 1;
+    }
+    if (sentenceEnd > minimum) return sentenceEnd;
+    const wordEnd = text.lastIndexOf(' ', limit);
+    return wordEnd > minimum ? wordEnd : limit;
   }
 
   private cleanText(text: string): string {
     return text
-      .replace(/\s+/g, ' ')            // collapse whitespace
-      .replace(/[\x00-\x08\x0B-\x1F]/g, '') // remove control chars
+      .replace(/[\x00-\x08\x0B-\x1F]/g, '')
+      .replace(/\s+/g, ' ')
       .trim();
-  }
-
-  private splitSentences(text: string): string[] {
-    // Split at sentence-ending punctuation followed by whitespace and a capital letter
-    return text
-      .split(/(?<=[.!?])\s+(?=[A-Z])/g)
-      .map((s) => s.trim())
-      .filter(Boolean);
   }
 }
 
 export const textChunkingService = new TextChunkingService();
-
