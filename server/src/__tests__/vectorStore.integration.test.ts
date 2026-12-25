@@ -55,4 +55,42 @@ integration('pgvector integration', () => {
       await prisma.user.delete({ where: { id: user.id } });
     }
   }, 15000);
+
+  it('BM25 rescues a low-cosine identifier while excluding other documents and model versions', async () => {
+    const user = await prisma.user.create({
+      data: { name: 'Hybrid integration test', email: `hybrid-${randomUUID()}@example.invalid`, passwordHash: 'unused' },
+    });
+    try {
+      const createDocument = (title: string) => prisma.document.create({
+        data: { userId: user.id, title, fileSize: 100, originalFileName: 'test.pdf', storagePath: 'test' },
+      });
+      const doc = await createDocument('Target');
+      const other = await createDocument('Other');
+      const high = [1, ...Array<number>(767).fill(0)];
+      const low = [0, 1, ...Array<number>(766).fill(0)];
+      const unknown = [0, 0, 1, ...Array<number>(765).fill(0)];
+
+      await vectorStoreService.insertChunk(doc.id, { content: 'Worker latency and request queues.', pageNumber: 1, chunkIndex: 0 }, high);
+      await vectorStoreService.insertChunk(doc.id, { content: 'INC-742 means a worker lease expired.', pageNumber: 2, chunkIndex: 1 }, low);
+      await vectorStoreService.insertChunk(other.id, { content: 'INC-742 other document.', pageNumber: 1, chunkIndex: 0 }, high);
+      await prisma.$executeRaw`
+        INSERT INTO document_chunks
+          (id, document_id, chunk_index, content, page_number, embedding, embedding_model, created_at)
+        VALUES (${randomUUID()}, ${doc.id}, 2, 'INC-742 old model', 3,
+          ${`[${high.join(',')}]`}::vector, ${`old-${embeddingModel}`}, NOW())
+      `;
+      const baseline = await vectorStoreService.retrieve(doc.id, high);
+      expect(baseline.map((chunk) => chunk.chunk_index)).toEqual([0]);
+      const result = await vectorStoreService.retrieveHybrid(doc.id, high, 'INC-742');
+      expect(result.map((chunk) => chunk.chunk_index).sort()).toEqual([0, 1]);
+      expect(result.find((chunk) => chunk.chunk_index === 1)?.similarity).toBeCloseTo(0);
+
+      const lexicalOnly = await vectorStoreService.retrieveHybrid(doc.id, unknown, 'INC-742');
+      expect(lexicalOnly.map((chunk) => chunk.content)).toEqual(['INC-742 means a worker lease expired.']);
+      const noMatches = await vectorStoreService.retrieveHybrid(doc.id, unknown, 'the and a');
+      expect(noMatches).toEqual([]);
+    } finally {
+      await prisma.user.delete({ where: { id: user.id } });
+    }
+  }, 15000);
 });

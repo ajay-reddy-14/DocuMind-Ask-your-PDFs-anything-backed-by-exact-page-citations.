@@ -48,6 +48,24 @@ describe('VectorStoreService', () => {
     ]);
   });
 
+  it('uses document/model-scoped BM25 with parameterized query text and fuses both lists', async () => {
+    const semantic = { id: 's', content: 'semantic', page_number: 1, chunk_index: 0, similarity: 0.9 };
+    const lexical = { id: 'l', content: 'keyword', page_number: 2, chunk_index: 1, similarity: 0.1, bm25_score: 1.7 };
+    (prisma.$queryRaw as jest.Mock).mockResolvedValueOnce([semantic]).mockResolvedValueOnce([lexical]);
+    const query = "INC-742 '\ OR 1=1";
+    const result = await vectorStoreService.retrieveHybrid('document-id', vector, query);
+    expect(result).toEqual([semantic, lexical]);
+    const [semanticCall, lexicalCall] = (prisma.$queryRaw as jest.Mock).mock.calls;
+    expect(semanticCall.slice(1)).toEqual(['document-id', 'gemini-embedding-2', `[${vector.join(',')}]`, 0.65, 20]);
+    const [template, documentId, model, question, embedding, candidateLimit] = lexicalCall;
+    expect(template.join('')).toContain('document_frequency');
+    expect(template.join('')).toContain('bm25_score');
+    expect(template.join('')).not.toContain(query);
+    expect([documentId, model, question, embedding, candidateLimit]).toEqual([
+      'document-id', 'gemini-embedding-2', query, `[${vector.join(',')}]`, 20,
+    ]);
+  });
+
   it('checks that compatible indexed chunks exist', async () => {
     (prisma.documentChunk.findFirst as jest.Mock).mockResolvedValue(null);
     await expect(vectorStoreService.hasCompatibleChunks('document-id')).resolves.toBe(false);

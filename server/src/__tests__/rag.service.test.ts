@@ -1,7 +1,7 @@
 const mockGenerateContent = jest.fn();
 
 jest.mock('../config/env', () => ({
-  env: { GEMINI_API_KEY: 'test-gemini-key', GEMINI_CHAT_MODEL: 'gemini-3.5-flash-lite' },
+  env: { GEMINI_API_KEY: 'test-gemini-key', GEMINI_CHAT_MODEL: 'gemini-3.5-flash-lite', RAG_RETRIEVAL_MODE: 'vector' },
 }));
 
 jest.mock('../config/database', () => ({
@@ -16,7 +16,7 @@ jest.mock('../services/embeddings/embedding.service', () => ({
 }));
 
 jest.mock('../services/embeddings/vectorStore.service', () => ({
-  vectorStoreService: { hasCompatibleChunks: jest.fn(), retrieve: jest.fn() },
+  vectorStoreService: { hasCompatibleChunks: jest.fn(), retrieve: jest.fn(), retrieveHybrid: jest.fn() },
 }));
 
 jest.mock('@google/genai', () => ({
@@ -26,6 +26,7 @@ jest.mock('@google/genai', () => ({
 }));
 
 import { prisma } from '../config/database';
+import { env } from '../config/env';
 import { embeddingService } from '../services/embeddings/embedding.service';
 import { vectorStoreService } from '../services/embeddings/vectorStore.service';
 import { ragService } from '../services/rag/rag.service';
@@ -39,6 +40,7 @@ const chunks = [
 describe('RagService', () => {
   beforeEach(() => {
     jest.resetAllMocks();
+    env.RAG_RETRIEVAL_MODE = 'vector';
     (embeddingService.embed as jest.Mock).mockResolvedValue([0.1, 0.2, 0.3]);
     (vectorStoreService.hasCompatibleChunks as jest.Mock).mockResolvedValue(true);
     (vectorStoreService.retrieve as jest.Mock).mockResolvedValue(chunks);
@@ -83,6 +85,18 @@ describe('RagService', () => {
     ]);
     expect(prompt.contexts[0]).toEqual({ contextId: 1, pageNumber: 2, text: chunks[0].content });
     expect(callArg.config.responseMimeType).toBe('application/json');
+  });
+
+  it('uses hybrid retrieval when configured and retains citation validation', async () => {
+    env.RAG_RETRIEVAL_MODE = 'hybrid';
+    (vectorStoreService.retrieveHybrid as jest.Mock).mockResolvedValue([chunks[0]]);
+    mockGenerateContent.mockResolvedValue({
+      text: JSON.stringify({ answer: 'The SLA is 99.9%.', citedContextIds: [1] }),
+    });
+    const result = await ragService.answerQuestion('doc-1', 'conv-1', 'SLA');
+    expect(vectorStoreService.retrieveHybrid).toHaveBeenCalledWith('doc-1', [0.1, 0.2, 0.3], 'SLA');
+    expect(vectorStoreService.retrieve).not.toHaveBeenCalled();
+    expect(result.sources).toEqual([{ documentTitle: 'Architecture Spec', pageNumber: 2, chunkIndex: 0 }]);
   });
 
   it.each([
