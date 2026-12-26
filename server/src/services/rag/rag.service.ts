@@ -44,9 +44,11 @@ class RagService {
     }
 
     const questionEmbedding = await embeddingService.embed(question);
-    const chunks = env.RAG_RETRIEVAL_MODE === 'hybrid'
-      ? await vectorStoreService.retrieveHybrid(documentId, questionEmbedding, question)
-      : await vectorStoreService.retrieve(documentId, questionEmbedding);
+    const chunks = env.RAG_RETRIEVAL_MODE === 'hybrid-rerank'
+      ? await vectorStoreService.retrieveHybridReranked(documentId, questionEmbedding, question)
+      : env.RAG_RETRIEVAL_MODE === 'hybrid'
+        ? await vectorStoreService.retrieveHybrid(documentId, questionEmbedding, question)
+        : await vectorStoreService.retrieve(documentId, questionEmbedding);
     if (chunks.length === 0) return insufficientContext();
 
     const document = await prisma.document.findUnique({

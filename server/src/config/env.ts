@@ -10,7 +10,7 @@ const envSchema = z.object({
   GEMINI_CHAT_MODEL: z.string().min(1).default('gemini-3.5-flash-lite'),
   GEMINI_EMBEDDING_MODEL: z.string().min(1).default('gemini-embedding-2'),
   EMBEDDING_DIMENSIONS: z.coerce.number().int().refine((n) => n === 768, 'Must match the vector(768) database schema').default(768),
-  RAG_RETRIEVAL_MODE: z.enum(['vector', 'hybrid']).default('vector'),
+  RAG_RETRIEVAL_MODE: z.enum(['vector', 'hybrid', 'hybrid-rerank']).default('vector'),
   RAG_SIMILARITY_THRESHOLD: z.coerce.number().min(0).max(1).default(0.65),
   CLIENT_URL: z.string().url().default('http://localhost:5173'),
   PORT: z.coerce.number().int().positive().default(3001),

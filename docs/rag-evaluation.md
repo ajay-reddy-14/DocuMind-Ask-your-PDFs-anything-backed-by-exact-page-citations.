@@ -2,8 +2,7 @@
 
 ## Purpose
 
-Measure retrieval separately from answer generation. The original vector-only
-retriever and the new hybrid retriever use the same corpus, query embeddings,
+Measure retrieval separately from answer generation. Vector-only, hybrid and hybrid with evidence reranking use the same corpus, query embeddings,
 human-labeled relevant chunk indices, cosine threshold (0.65), and final cutoff
 (K=5). No LangChain or LangGraph is used.
 
@@ -60,6 +59,36 @@ The new mode is opt-in: set `RAG_RETRIEVAL_MODE=hybrid` in the server
 environment and restart. The default remains `vector` for controlled rollout
 until representative real-model evaluation is available.
 
+## Optional evidence reranking
+
+Set `RAG_RETRIEVAL_MODE=hybrid-rerank` to fuse up to 20 candidates per
+retrieval branch (at most 40 unique chunks), apply a second-stage local
+evidence score, then return five chunks. The original vector and hybrid paths
+are unchanged. No new API call, dependency, database migration or re-embedding
+is required **for this reranker**.
+
+The reranker normalizes Unicode and case, preserves whole identifiers such as
+INC-742, removes common English question/stop words and scores each chunk:
+
+```text
+rankPrior = 1 / (1 + zeroBasedFusedRank / 5)
+coverage = distinct matching query terms / distinct query terms
+proximity = maximum distinct matching query terms within a 12-token window
+            / distinct query terms (zero if fewer than two match)
+score = 0.50 * rankPrior + 0.40 * coverage + 0.10 * proximity
+```
+
+Ties preserve fused order. No-overlap and stop-word-only queries preserve the
+original ordering, and repeated keywords cannot inflate distinct-term coverage.
+Returned chunks retain their original IDs, pages, indices and cosine similarity.
+The same grounded generation and citation-ID validation runs after reranking.
+
+This is a lightweight, English-oriented lexical heuristic, **not a trained
+cross-encoder or verification of factual answer support**. It can demote
+semantic paraphrases or overvalue shared words; retain the vector/hybrid
+switches, compare with representative labels, and tune on a development set
+before evaluating on held-out data.
+
 ## Measured fixture results
 
 Measured against real Prisma and pgvector SQL on an isolated local PGlite
@@ -101,13 +130,13 @@ RAG_EVAL_DATABASE_URL=postgresql://user:password@localhost:5432/documind_eval \
 ```
 
 The evaluator creates a temporary synthetic user, uploads no files, inserts
-the fictional chunks, evaluates both retrieval modes, and removes the
+the fictional chunks, evaluates all three retrieval modes, and removes the
 synthetic user's database records in a finally block. Never point it at
 production; permission to create/delete the temporary rows is required. The
 JSON output contains aggregate metrics and per-question retrieved indices.
 The CI workflow runs fixture mode in a disposable PostgreSQL/pgvector service
 with `--assert-fixture`, failing if the three designed identifiers are missed,
-hybrid fixture recall drops below the vector baseline, or fixture case counts change.
+hybrid fixture recall drops below the vector baseline, reranked recall drops below hybrid, either hybrid mode misses a designed identifier, or fixture case counts change.
 
 For a **real-embedding evaluation on the same synthetic text**, provide your
 own Gemini API key and enable live mode explicitly:
@@ -122,12 +151,62 @@ embedding API (38 embedding requests for this dataset; usage may incur costs).
 It does not call the answer-generation model. Never commit credentials. The
 live mode is not verified with a real API key in this change.
 
+## Evaluate your own documents
+
+Create a local JSON file (do not commit confidential text or labels). Use actual
+page-bounded chunks produced by the same chunker as the application
+(`textChunkingService.chunkPages`) where possible. Chunk indices are zero-based
+array positions within each document; page numbers are one-based. Label all
+chunks that provide evidence for each question; use an empty array only for
+genuinely unanswerable questions. Example (fictional text):
+
+```json
+{
+  "name": "small-local-corpus",
+  "documents": [
+    {
+      "key": "manual",
+      "title": "Example manual",
+      "chunks": [
+        {"pageNumber": 1, "content": "The backup retention period is 30 days."},
+        {"pageNumber": 2, "content": "A restore drill takes place every quarter."}
+      ]
+    }
+  ],
+  "questions": [
+    {"id": "q1", "documentKey": "manual", "question": "How long are backups kept?", "relevantChunkIndices": [0]},
+    {"id": "q2", "documentKey": "manual", "question": "What is the storage encryption algorithm?", "relevantChunkIndices": []}
+  ]
+}
+```
+
+After setting your Gemini API key and explicitly designating a disposable
+pgvector DB, run:
+
+```bash
+RAG_EVAL_DATABASE_URL=postgresql://user:password@localhost:5432/documind_eval \
+  npm run eval:rag --workspace=server -- --live --dataset=/absolute/path/to/labels.json
+```
+
+Custom datasets require explicit live mode. **Gemini receives every chunk and
+query text for embedding and API usage may incur cost.** Use only documents
+you have permission to send to the configured provider; do not use production
+databases or commit datasets, credentials, or evaluation output with
+identifying labels. The runner validates document keys, case IDs, page
+numbers, nonempty content, size bounds and relevance indices before starting
+the evaluation. It uses the same embeddings for all three retrieval strategies,
+prints aggregate metrics and per-question rankings (not raw document text),
+and removes its temporary database records on normal completion or errors.
+An interrupted process may require manual cleanup of its disposable database.
+The custom-data execution path requires a real API key and is not exercised
+against live Gemini in CI.
+
 ## Next measurements
 
 - Add permissioned, representative documents and human relevance labels.
 - Compare retrieval latency and recall under the expected document sizes.
 - Evaluate answer faithfulness, actual citation support, abstention, and answer correctness.
-- Adjust candidate limits or add reranking based on measured errors.
+- Tune candidate limits and reranking on a development dataset; compare on held-out queries.
 - Keep the vector-only switch available for regression and rollback.
 
 The BM25 branch calculates document-local term statistics on demand and uses
