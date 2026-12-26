@@ -10,7 +10,7 @@
 |---|---|
 | 🔐 Authentication | Secure HTTP-only cookie sessions, bcrypt password hashing |
 | 📄 PDF Upload | Drag-and-drop, progress bar, 20 MB limit, PDF validation |
-| 🤖 RAG Pipeline | Document-scoped vector search or optional hybrid BM25 + reciprocal rank fusion → Gemini generation |
+| 🤖 RAG Pipeline | Document-scoped vector search or hybrid BM25 + RRF with optional local reranking → Gemini generation |
 | 💬 AI Chat | Document-grounded Q&A with validated retrieved-context references and page-level citations |
 | 📝 Summaries | Short, detailed, and bullet-point summaries in one click |
 | 🗂️ Chat History | Persistent conversations saved to PostgreSQL |
@@ -172,6 +172,9 @@ Exact pgvector cosine similarity search within the selected document/model
 Optional hybrid mode: fuse semantic and BM25 keyword ranks (RRF)
       │
       ▼
+Optional evidence reranking of the fused pool, then select five chunks
+      │
+      ▼
 Build grounded prompt with retrieved context + page numbers
       │
       ▼
@@ -190,12 +193,18 @@ and a configurable hybrid retriever. Hybrid retrieval combines document-local
 BM25 lexical ranking and cosine similarity using reciprocal rank fusion.
 Set `RAG_RETRIEVAL_MODE=hybrid` in the server environment to try it; the
 default remains `vector` pending representative real-model evaluation.
+Set `RAG_RETRIEVAL_MODE=hybrid-rerank` to try a local second stage that
+reranks the full fused candidate pool by rank prior, unique query-term coverage
+and proximity before selecting five contexts; no additional API or dependency.
 
 See [RAG evaluation and benchmark results](docs/rag-evaluation.md) for the
 baseline, comparison, metrics and commands. The fixture intentionally tests
 identifier rescue and does not measure production AI accuracy. An explicitly
 designated disposable database is required; optional `--live` mode calls the
-configured Gemini embedding API on the synthetic dataset only.
+configured Gemini embedding API. You can also pass a local, human-labeled
+JSON corpus with `--live --dataset=/absolute/path/to/labels.json` to compare
+all three modes on real documents you have permission to process. See the
+[dataset format and privacy precautions](docs/rag-evaluation.md#evaluate-your-own-documents).
 
 ## Migrating existing installations
 

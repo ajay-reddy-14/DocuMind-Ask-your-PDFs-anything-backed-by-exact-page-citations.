@@ -66,6 +66,18 @@ describe('VectorStoreService', () => {
     ]);
   });
 
+  it('reranks the full fused candidate pool before applying the five-chunk cutoff', async () => {
+    const semantic = Array.from({ length: 6 }, (_, i) => ({
+      id: 's' + i, content: 'unrelated', page_number: i + 1, chunk_index: i, similarity: 0.9,
+    }));
+    const evidence = { id: 'e', content: 'INC-742', page_number: 8, chunk_index: 7, similarity: 0.8 };
+    (prisma.$queryRaw as jest.Mock).mockResolvedValueOnce([...semantic, evidence]).mockResolvedValueOnce([]);
+    const result = await vectorStoreService.retrieveHybridReranked('document-id', vector, 'INC-742');
+    expect(result).toHaveLength(5);
+    expect(result[0]).toBe(evidence);
+    expect(prisma.$queryRaw).toHaveBeenCalledTimes(2);
+  });
+
   it('checks that compatible indexed chunks exist', async () => {
     (prisma.documentChunk.findFirst as jest.Mock).mockResolvedValue(null);
     await expect(vectorStoreService.hasCompatibleChunks('document-id')).resolves.toBe(false);

@@ -16,7 +16,7 @@ jest.mock('../services/embeddings/embedding.service', () => ({
 }));
 
 jest.mock('../services/embeddings/vectorStore.service', () => ({
-  vectorStoreService: { hasCompatibleChunks: jest.fn(), retrieve: jest.fn(), retrieveHybrid: jest.fn() },
+  vectorStoreService: { hasCompatibleChunks: jest.fn(), retrieve: jest.fn(), retrieveHybrid: jest.fn(), retrieveHybridReranked: jest.fn() },
 }));
 
 jest.mock('@google/genai', () => ({
@@ -96,6 +96,20 @@ describe('RagService', () => {
     const result = await ragService.answerQuestion('doc-1', 'conv-1', 'SLA');
     expect(vectorStoreService.retrieveHybrid).toHaveBeenCalledWith('doc-1', [0.1, 0.2, 0.3], 'SLA');
     expect(vectorStoreService.retrieve).not.toHaveBeenCalled();
+    expect(result.sources).toEqual([{ documentTitle: 'Architecture Spec', pageNumber: 2, chunkIndex: 0 }]);
+  });
+
+  it('passes reranked context to generation and resolves citations in the new order', async () => {
+    env.RAG_RETRIEVAL_MODE = 'hybrid-rerank';
+    (vectorStoreService.retrieveHybridReranked as jest.Mock).mockResolvedValue([chunks[2], chunks[0]]);
+    mockGenerateContent.mockResolvedValue({
+      text: JSON.stringify({ answer: 'The SLA is 99.9%.', citedContextIds: [2] }),
+    });
+    const result = await ragService.answerQuestion('doc-1', 'conv-1', 'SLA');
+    expect(vectorStoreService.retrieveHybridReranked).toHaveBeenCalledWith('doc-1', [0.1, 0.2, 0.3], 'SLA');
+    expect(vectorStoreService.retrieveHybrid).not.toHaveBeenCalled();
+    expect(vectorStoreService.retrieve).not.toHaveBeenCalled();
+    expect(JSON.parse(mockGenerateContent.mock.calls[0][0].contents).contexts[1].text).toBe(chunks[0].content);
     expect(result.sources).toEqual([{ documentTitle: 'Architecture Spec', pageNumber: 2, chunkIndex: 0 }]);
   });
 

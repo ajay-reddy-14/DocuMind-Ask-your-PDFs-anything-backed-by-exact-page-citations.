@@ -51,7 +51,7 @@ jobs:
         run: npm test --workspace=server
         env:
           RUN_DB_INTEGRATION_TESTS: '1'
-      - name: Compare vector and hybrid retrieval on the synthetic benchmark
+      - name: Compare vector, hybrid and reranked retrieval on the synthetic benchmark
         run: npm run eval:rag --workspace=server -- --assert-fixture
         env:
           RAG_EVAL_DATABASE_URL: postgresql://documind:documind@localhost:5432/documind

@@ -3,6 +3,7 @@ import { randomUUID } from 'crypto';
 import { prisma } from '../../config/database';
 import { env } from '../../config/env';
 import { reciprocalRankFusion } from './rankFusion';
+import { rerankEvidence } from './evidenceReranker';
 
 export interface ChunkInput {
   chunkIndex: number;
@@ -63,11 +64,20 @@ class VectorStoreService {
   }
 
   async retrieveHybrid(documentId: string, embedding: number[], question: string): Promise<RetrievedChunk[]> {
+    return (await this.retrieveHybridCandidates(documentId, embedding, question)).slice(0, TOP_K);
+  }
+
+  async retrieveHybridReranked(documentId: string, embedding: number[], question: string): Promise<RetrievedChunk[]> {
+    const candidates = await this.retrieveHybridCandidates(documentId, embedding, question);
+    return rerankEvidence(candidates, question, TOP_K);
+  }
+
+  private async retrieveHybridCandidates(documentId: string, embedding: number[], question: string): Promise<RetrievedChunk[]> {
     const [semantic, lexical] = await Promise.all([
       this.retrieveSemantic(documentId, embedding, HYBRID_CANDIDATES),
       this.retrieveLexical(documentId, embedding, question),
     ]);
-    return reciprocalRankFusion<RetrievedChunk>([semantic, lexical], TOP_K);
+    return reciprocalRankFusion<RetrievedChunk>([semantic, lexical], 2 * HYBRID_CANDIDATES);
   }
 
   private async retrieveSemantic(documentId: string, embedding: number[], limit: number): Promise<RetrievedChunk[]> {

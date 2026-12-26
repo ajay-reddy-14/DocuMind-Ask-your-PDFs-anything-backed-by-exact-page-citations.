@@ -85,6 +85,10 @@ integration('pgvector integration', () => {
       expect(result.map((chunk) => chunk.chunk_index).sort()).toEqual([0, 1]);
       expect(result.find((chunk) => chunk.chunk_index === 1)?.similarity).toBeCloseTo(0);
 
+      const reranked = await vectorStoreService.retrieveHybridReranked(doc.id, high, 'INC-742');
+      expect(reranked.map((chunk) => chunk.chunk_index)).toEqual([1, 0]);
+      expect(reranked[0].page_number).toBe(2);
+
       const lexicalOnly = await vectorStoreService.retrieveHybrid(doc.id, unknown, 'INC-742');
       expect(lexicalOnly.map((chunk) => chunk.content)).toEqual(['INC-742 means a worker lease expired.']);
       const noMatches = await vectorStoreService.retrieveHybrid(doc.id, unknown, 'the and a');
