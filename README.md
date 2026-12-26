@@ -59,13 +59,17 @@ how to use a labeled corpus of your own.
 
 ### PDF ingestion
 
-```mermaid
-flowchart LR
-    A["PDF upload"] --> B["Page-level text extraction"]
-    B --> C["Sentence-aware chunks"]
-    C --> D["Gemini embeddings"]
-    D --> E[("PostgreSQL + pgvector")]
-    C --> E
+```text
+PDF upload
+    ↓
+Page-level text extraction
+    ↓
+Sentence-aware chunks
+    ↓
+Generate Gemini embeddings
+    ↓
+PostgreSQL + pgvector
+(text, page numbers, model tags and embeddings)
 ```
 
 Each indexed chunk retains its document ID, page number, chunk index, text,
@@ -76,23 +80,36 @@ an OCR pipeline.
 
 ### Question answering
 
-```mermaid
-flowchart TD
-    Q["Question + selected document"] --> M["Require compatible indexed chunks"]
-    M --> E["Gemini question embedding"]
-    E --> D{"Retrieval mode"}
-    D -->|vector| V["Exact document-scoped cosine search"]
-    V --> T["Up to 5 chunks"]
-    D -->|hybrid modes| H["Top 20 cosine + top 20 BM25 candidates"]
-    H --> F["Reciprocal rank fusion"]
-    F --> R{"Reranking enabled?"}
-    R -->|No| T
-    R -->|Yes| L["Local evidence reranker"]
-    L --> T
-    T --> P["Grounded prompt + recent chat history"]
-    P --> G["Gemini structured JSON"]
-    G --> C["Validate cited context IDs"]
-    C --> A["Answer + page-level references"]
+```text
+Question + selected document
+    ↓
+Check compatible indexed chunks → no compatible chunks → re-index PDF
+    ↓
+Gemini question embedding
+    ↓
+Select retrieval mode
+    ├── vector
+    │   └── Exact document-scoped cosine search
+    │           ↓
+    │       Top 5 chunks
+    │
+    └── hybrid / hybrid-rerank
+        ├── Top 20 semantic candidates
+        └── Top 20 BM25 keyword candidates
+                ↓
+        Reciprocal rank fusion (up to 40 unique candidates)
+                ↓
+        Optional local evidence reranking (hybrid-rerank)
+                ↓
+            Top 5 chunks
+    ↓
+Grounded prompt + recent conversation
+    ↓
+Gemini structured JSON response
+    ↓
+Validate cited context IDs
+    ↓
+Answer + page-level references
 ```
 
 ### Retrieval modes
