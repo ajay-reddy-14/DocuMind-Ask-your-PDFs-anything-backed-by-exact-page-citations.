@@ -1,228 +1,242 @@
-# DocuMind – AI-Powered Document Assistant
+# DocuMind
 
-> Upload PDFs, ask questions in plain English, and get AI-generated answers backed by **page-level citations** — powered by **Google Gemini** and **Retrieval-Augmented Generation (RAG)**. The retrieval pipeline is implemented directly in TypeScript; no LangChain or LangGraph is required.
+**Ask questions about your PDFs and trace answers back to their source pages.**
 
----
+DocuMind is a full-stack document intelligence application built with a
+**custom retrieval-augmented generation (RAG) pipeline in TypeScript**.
+It combines PostgreSQL/pgvector, BM25 keyword search, reciprocal rank fusion
+(RRF), optional evidence reranking, and Google Gemini to retrieve relevant
+document passages and generate answers with page-level references.
 
-## ✨ Features
+[![DocuMind CI](https://github.com/ajay-reddy-14/DocuMind-Ask-your-PDFs-anything-backed-by-exact-page-citations./actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ajay-reddy-14/DocuMind-Ask-your-PDFs-anything-backed-by-exact-page-citations./actions/workflows/ci.yml)
 
-| Feature | Detail |
-|---|---|
-| 🔐 Authentication | Secure HTTP-only cookie sessions, bcrypt password hashing |
-| 📄 PDF Upload | Drag-and-drop, progress bar, 20 MB limit, PDF validation |
-| 🤖 RAG Pipeline | Document-scoped vector search or hybrid BM25 + RRF with optional local reranking → Gemini generation |
-| 💬 AI Chat | Document-grounded Q&A with validated retrieved-context references and page-level citations |
-| 📝 Summaries | Short, detailed, and bullet-point summaries in one click |
-| 🗂️ Chat History | Persistent conversations saved to PostgreSQL |
-| 🌙 Dark mode | System-aware, toggleable |
-| 📱 Responsive | Desktop, tablet, and mobile layouts |
+**No LangChain or LangGraph.** The retrieval, ranking, context assembly, and
+citation-ID validation are implemented directly in the application.
 
----
+[Benchmark](#retrieval-benchmark) · [Architecture](#architecture) ·
+[Quick start](#quick-start) · [Testing](#testing) · [Roadmap](#roadmap)
 
-## 🏗️ Architecture
+## Retrieval benchmark
 
+| Metric @ 5 | Vector baseline | BM25 + vector (RRF) | Hybrid + reranking |
+| :--- | ---: | ---: | ---: |
+| Recall | 76.92% | 100.00% | **100.00%** |
+| Hit rate | 76.92% | 100.00% | **100.00%** |
+| Mean reciprocal rank (MRR) | 0.6410 | 0.8462 | **0.9487** |
+| Precision | 16.92% | 21.54% | **21.54%** |
+
+Hybrid retrieval recovered all labeled evidence in this fixture at the top-five
+cutoff (+23.08 percentage points of recall over vector search). Reranking
+improved aggregate MRR further while preserving recall; one question ranked
+worse after reranking.
+
+**Reproducible experiment:** two fictional documents, 21 chunks, 17 questions
+(13 answerable and 4 unanswerable), hand-specified relevance labels, and deterministic
+synthetic topic embeddings. The comparison runs through the actual pgvector
+and BM25 queries. It does **not** measure Gemini embedding quality, production PDF
+accuracy, answer correctness, or citation faithfulness. Retrieval metrics are
+macro-averaged over answerable questions.
+
+The [verified main-branch CI run](https://github.com/ajay-reddy-14/DocuMind-Ask-your-PDFs-anything-backed-by-exact-page-citations./actions/runs/51947971325)
+passed all 69 automated tests and the three-way benchmark. See
+[the evaluation guide](docs/rag-evaluation.md) for methodology, formulas, and
+how to use a labeled corpus of your own.
+
+## Features
+
+| Capability | Implementation |
+| :--- | :--- |
+| Document ingestion | Drag-and-drop PDF upload (20 MB default), page-aware extraction and overlapping, sentence-aware chunks |
+| Document Q&A | Semantic retrieval, optional BM25 hybrid search, local reranking and Gemini generation |
+| Page-level citations | Structured context IDs validated against returned chunks, mapped to source page and chunk index |
+| AI summaries | Short overview, detailed summary, and key points |
+| Persistent chat | Conversation and message history stored in PostgreSQL |
+| Document management | Per-user documents, processing status, and document deletion |
+| Account security | bcrypt passwords, signed HTTP-only cookie sessions, authenticated API routes |
+| Interface | Responsive React UI, light/dark theme, document library and chat |
+
+## Architecture
+
+### PDF ingestion
+
+```mermaid
+flowchart LR
+    A["PDF upload"] --> B["Page-level text extraction"]
+    B --> C["Sentence-aware chunks"]
+    C --> D["Gemini embeddings"]
+    D --> E[("PostgreSQL + pgvector")]
+    C --> E
 ```
-documind/
-├── client/           # React + Vite + TypeScript + Tailwind CSS
-│   └── src/
-│       ├── pages/    # LandingPage, Login, Register, Dashboard, Documents, Chat
-│       ├── components/  # Navbar, ProtectedRoute
-│       ├── contexts/    # AuthContext (session management)
-│       ├── services/    # Axios wrappers for each API group
-│       └── types/       # Shared TypeScript interfaces
-│
-└── server/           # Express + TypeScript + Prisma
-    ├── src/
-    │   ├── routes/      # Auth, Documents, Conversations, Health
-    │   ├── controllers/ # Business logic entry points
-    │   ├── middleware/  # Auth, validation, error handler, upload
-    │   ├── services/
-    │   │   ├── documents/   # PDF extraction + text chunking
-    │   │   ├── embeddings/  # Gemini embedding API
-    │   │   ├── rag/         # RAG pipeline (retrieval + generation)
-    │   │   └── ai/          # Document summarisation
-    │   ├── validators/  # Zod schemas
-    │   └── utils/       # Session tokens, response helpers, asyncHandler
-    └── prisma/
-        ├── schema.prisma   # Prisma schema (User, Document, Chunk, Conversation, Message)
-        └── migrations/     # pgvector SQL migration
+
+Each indexed chunk retains its document ID, page number, chunk index, text,
+and embedding-model tag. The vector schema uses 768 dimensions, and
+page-bounded chunking targets 2,800 characters with up to 400 characters of
+overlap. Image-only/scanned PDFs without extractable text are not supported by
+an OCR pipeline.
+
+### Question answering
+
+```mermaid
+flowchart TD
+    Q["Question + selected document"] --> M["Require compatible indexed chunks"]
+    M --> E["Gemini question embedding"]
+    E --> D{"Retrieval mode"}
+    D -->|vector| V["Exact document-scoped cosine search"]
+    V --> T["Up to 5 chunks"]
+    D -->|hybrid modes| H["Top 20 cosine + top 20 BM25 candidates"]
+    H --> F["Reciprocal rank fusion"]
+    F --> R{"Reranking enabled?"}
+    R -->|No| T
+    R -->|Yes| L["Local evidence reranker"]
+    L --> T
+    T --> P["Grounded prompt + recent chat history"]
+    P --> G["Gemini structured JSON"]
+    G --> C["Validate cited context IDs"]
+    C --> A["Answer + page-level references"]
 ```
 
----
+### Retrieval modes
 
-## 🔧 Tech Stack
+| Mode | Ranking |
+| :--- | :--- |
+| `vector` (default) | Exact cosine similarity; document/model-scoped; default similarity threshold 0.65 |
+| `hybrid` | Up to 20 candidates each from cosine and BM25; reciprocal rank fusion; top 5 results |
+| `hybrid-rerank` | Rerank the full fused pool (up to 40 unique candidates) using rank prior, distinct query-term coverage and proximity; top 5 results |
 
-- **Frontend**: React 18, TypeScript, Vite, Tailwind CSS, React Router v7, Axios, Lucide React
-- **Backend**: Node.js, Express 4, TypeScript, Zod validation
-- **Database**: PostgreSQL + pgvector (cosine similarity search)
-- **ORM**: Prisma 6
-- **AI**: Google Gemini API (`@google/genai`) — `gemini-3.5-flash-lite` for chat and summaries, `gemini-embedding-2` for 768-dimensional embeddings (configurable)
-- **Auth**: Custom HMAC-SHA256 session tokens, bcryptjs
-- **File uploads**: Multer, pdf-parse
+The reranker is a lightweight deterministic lexical heuristic, **not a neural
+cross-encoder**. It requires no additional API call or dependency. Query
+embeddings and answer generation still use Gemini.
 
----
+The generator receives uniquely numbered retrieved contexts and is instructed
+to answer from those contexts only. A strict JSON schema rejects malformed
+responses, missing citations, and out-of-range context IDs; the application
+returns an insufficient-context response instead of inventing page references.
+Valid citation IDs are deduplicated by page. ID validity is not proof that a
+cited passage genuinely entails every statement in an answer.
 
-## 🚀 Getting Started
+## Tech stack
 
-### Prerequisites
+| Layer | Technologies |
+| :--- | :--- |
+| Frontend | React 18, TypeScript, Vite, Tailwind CSS, React Router, Axios, Lucide |
+| Backend | Node.js, Express 4, TypeScript, Zod, Multer, pdf-parse |
+| Database | PostgreSQL, pgvector, Prisma 6 |
+| AI | Google Gemini via `@google/genai`; configurable chat and embedding models |
+| Retrieval | Cosine similarity, PostgreSQL full-text tokenization + BM25, reciprocal rank fusion, evidence reranking |
+| Security | bcrypt, HMAC-SHA256 session tokens, HTTP-only cookies, Helmet, rate limiting |
+| Testing | Jest, pgvector integration tests, deterministic RAG benchmark, GitHub Actions |
 
-- Node.js ≥ 20 (Node 22 recommended)
-- PostgreSQL with the **pgvector** extension installed
-- A [Google Gemini API key](https://aistudio.google.com/app/apikey)
+### Codebase map
 
-### 1. Clone & install
+```text
+DocuMind/
+├── client/src/                   # React pages, components, API clients
+├── server/
+│   ├── src/
+│   │   ├── controllers/          # Auth, document and conversation operations
+│   │   ├── services/
+│   │   │   ├── documents/        # PDF text extraction and chunking
+│   │   │   ├── embeddings/       # Vector store, BM25, RRF, evidence reranker
+│   │   │   ├── rag/              # Retrieval, generation and citation validation
+│   │   │   └── ai/               # Document summaries
+│   │   ├── evaluation/          # Fixtures, metrics and labeled-corpus runner
+│   │   ├── __tests__/            # Unit and database integration coverage
+│   │   └── middleware/           # Authentication, validation, uploads
+│   └── prisma/                   # Database schema and pgvector SQL setup
+├── docs/rag-evaluation.md        # Evaluation methods and reproduction
+└── .github/workflows/ci.yml      # CI builds, tests and benchmark
+```
+
+Explore the core implementation: [vector store](server/src/services/embeddings/vectorStore.service.ts),
+[rank fusion](server/src/services/embeddings/rankFusion.ts),
+[evidence reranker](server/src/services/embeddings/evidenceReranker.ts),
+[RAG service](server/src/services/rag/rag.service.ts),
+[retrieval metrics](server/src/evaluation/retrievalMetrics.ts).
+
+## Quick start
+
+### 1. Prerequisites
+
+- Node.js 22 (recommended), npm, and PostgreSQL with pgvector installed.
+- A fresh development database and a
+  [Gemini API key](https://aistudio.google.com/app/apikey).
+- The `psql` client for the SQL setup.
+
+### 2. Clone and install
 
 ```bash
 git clone https://github.com/ajay-reddy-14/DocuMind-Ask-your-PDFs-anything-backed-by-exact-page-citations..git documind
 cd documind
-
-# Install all workspace packages
-npm install
-```
-
-### 2. Configure environment
-
-```bash
-# Copy the example file
+npm ci
 cp .env.example server/.env
-
-# Edit server/.env and fill in:
-#   DATABASE_URL   – your PostgreSQL connection string
-#   SESSION_SECRET – at least 32 random characters
-#   GEMINI_API_KEY – your Gemini API key
 ```
 
-### 3. Set up the database
+Edit `server/.env`:
+
+| Variable | Purpose |
+| :--- | :--- |
+| `DATABASE_URL` | Connection string for the development PostgreSQL database |
+| `SESSION_SECRET` | Random secret of at least 32 characters |
+| `GEMINI_API_KEY` | Your own Gemini API key (server-only) |
+| `GEMINI_CHAT_MODEL` | Chat and summary model; configured default in `.env.example` |
+| `GEMINI_EMBEDDING_MODEL` | Embedding model; configured default in `.env.example` |
+| `EMBEDDING_DIMENSIONS` | Must match the fixed 768-dimensional schema |
+| `RAG_RETRIEVAL_MODE` | `vector`, `hybrid`, or `hybrid-rerank` |
+| `RAG_SIMILARITY_THRESHOLD` | Default 0.65 for semantic candidate filtering |
+| `CLIENT_URL` | Allowed frontend origin (default: `http://localhost:5173`) |
+| `PORT` | Backend port (default: 3001) |
+
+Generate a session secret with:
 
 ```bash
-# Enable pgvector (run once in your PostgreSQL instance)
-psql -d your_db -c "CREATE EXTENSION IF NOT EXISTS vector;"
+node -e "console.log(require('crypto').randomBytes(64).toString('hex'))"
+```
 
-# Create the Prisma-managed tables on a fresh development database
-npm run db:migrate
+Keep credentials out of Git. Use a supported Gemini model from your account;
+changing embedding models requires re-indexing affected files.
+
+### 3. Initialize pgvector and Prisma
+
+Run the following on a **fresh development database only**. In the shell,
+set `DATABASE_URL` to the same connection string as `server/.env`.
+
+```bash
+export DATABASE_URL='postgresql://user:password@localhost:5432/documind'
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS vector;'
+npm exec --workspace=server -- prisma db push --skip-generate
 npm run db:generate
-
-# Apply the idempotent pgvector setup after the document_chunks table exists.
-psql -d your_db -f server/prisma/migrations/pgvector_setup.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f server/prisma/migrations/pgvector_setup.sql
 ```
 
-### 4. Start development servers
+For an existing database, first back up the database and follow
+[the migration notes](#existing-installations); do not use a fresh-database
+setup as a production migration procedure.
+
+### 4. Start DocuMind
 
 ```bash
-# Terminal 1 – backend (port 3001)
-npm run dev:server
-
-# Terminal 2 – frontend (port 5173)
-npm run dev:client
+npm run dev:server   # Terminal 1 — http://localhost:3001
+npm run dev:client   # Terminal 2 — http://localhost:5173
 ```
 
-Open **http://localhost:5173**
+Open [http://localhost:5173](http://localhost:5173), create an account, upload a
+text-based PDF and wait until it is processed, then start a conversation.
+The Vite development proxy forwards `/api` requests to the backend.
 
----
+To try the advanced retrieval path, set
+`RAG_RETRIEVAL_MODE=hybrid-rerank` in `server/.env` and restart the backend.
+Vector mode remains the default until representative real-model evaluation.
 
-## 📡 API Reference
+### Existing installations
 
-All routes are prefixed with `/api`.
-
-### Auth
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/auth/register` | Create account |
-| POST | `/auth/login` | Log in |
-| POST | `/auth/logout` | Log out |
-| GET | `/auth/me` | Current user |
-
-### Documents
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/documents/upload` | Upload PDF (`multipart/form-data`) |
-| GET | `/documents` | List user's documents |
-| GET | `/documents/:id` | Get document details |
-| DELETE | `/documents/:id` | Delete document + all data |
-| POST | `/documents/:id/summary` | Generate AI summary |
-
-### Conversations
-| Method | Endpoint | Description |
-|--------|----------|-------------|
-| POST | `/conversations` | Create conversation |
-| GET | `/conversations` | List conversations |
-| GET | `/conversations/:id` | Get conversation |
-| DELETE | `/conversations/:id` | Delete conversation |
-| GET | `/conversations/:id/messages` | Fetch messages |
-| POST | `/conversations/:id/messages` | Send message (triggers RAG) |
-
----
-
-## 🔄 RAG Pipeline
-
-```
-User question
-      │
-      ▼
-Require compatible, model-tagged indexed chunks
-      │
-      ▼
-Embed question (Gemini gemini-embedding-2, 768 dimensions)
-      │
-      ▼
-Exact pgvector cosine similarity search within the selected document/model
-(top 5 chunks, configurable threshold; 0.65 by default)
-      │
-      ▼
-Optional hybrid mode: fuse semantic and BM25 keyword ranks (RRF)
-      │
-      ▼
-Optional evidence reranking of the fused pool, then select five chunks
-      │
-      ▼
-Build grounded prompt with retrieved context + page numbers
-      │
-      ▼
-Gemini generates structured JSON with answer + cited context IDs
-      │
-      ▼
-Validate IDs against retrieved chunks, then return answer + page references
-```
-
----
-
-## RAG evaluation and hybrid search
-
-DocuMind includes a reproducible, hand-labeled synthetic retrieval benchmark
-and a configurable hybrid retriever. Hybrid retrieval combines document-local
-BM25 lexical ranking and cosine similarity using reciprocal rank fusion.
-Set `RAG_RETRIEVAL_MODE=hybrid` in the server environment to try it; the
-default remains `vector` pending representative real-model evaluation.
-Set `RAG_RETRIEVAL_MODE=hybrid-rerank` to try a local second stage that
-reranks the full fused candidate pool by rank prior, unique query-term coverage
-and proximity before selecting five contexts; no additional API or dependency.
-
-See [RAG evaluation and benchmark results](docs/rag-evaluation.md) for the
-baseline, comparison, metrics and commands. The fixture intentionally tests
-identifier rescue and does not measure production AI accuracy. An explicitly
-designated disposable database is required; optional `--live` mode calls the
-configured Gemini embedding API. You can also pass a local, human-labeled
-JSON corpus with `--live --dataset=/absolute/path/to/labels.json` to compare
-all three modes on real documents you have permission to process. See the
-[dataset format and privacy precautions](docs/rag-evaluation.md#evaluate-your-own-documents).
-
-## Migrating existing installations
-
-The previous Gemini model defaults have been retired. Update your server's
-environment using `.env.example`; simply updating the code does not override
-an existing `.env` value. The database uses a fixed `vector(768)` column;
-the embedding service explicitly requests 768 dimensions and rejects invalid
-vectors. See Google's [model lifecycle](https://ai.google.dev/gemini-api/docs/deprecations)
-and [embedding documentation](https://ai.google.dev/gemini-api/docs/embeddings).
-
-For an existing database, back it up first. Apply the idempotent
-`server/prisma/migrations/pgvector_setup.sql` script to the correct database
-to add the nullable `embedding_model` column and supporting index; reconcile
-the change with your existing Prisma migration history before deploying.
-Regenerate the Prisma Client. Previously indexed chunks have no model tag and
-are deliberately excluded from retrieval. Re-upload those PDFs to index them
-with the current model. Existing files and conversations are not deleted by the
-schema update. Never relabel old vectors as new-model vectors without re-embedding.
+Back up the database before changes. Apply the idempotent
+[pgvector setup SQL](server/prisma/migrations/pgvector_setup.sql) to add the
+nullable embedding-model column and supporting index where needed, reconcile
+with existing Prisma migration history, and regenerate Prisma Client.
+Legacy unversioned or incompatible model embeddings are intentionally excluded
+from retrieval. Re-upload the affected PDFs to generate compatible embeddings;
+never relabel old vectors as vectors from a new model. Updating source code
+does not automatically replace values in an existing `.env`.
 
 ## Testing
 
@@ -233,72 +247,95 @@ npm run build:client
 npm test --workspace=server
 ```
 
-Unit tests mock Gemini and PostgreSQL calls. To run the optional pgvector
-integration test, use a disposable PostgreSQL database with pgvector and the
-updated Prisma schema, set the server environment (including a dummy Gemini
-API key), then run:
+The unit suite mocks database/API calls. To include the two real pgvector
+integration tests, point the server environment at a separate disposable,
+initialized database, use a dummy Gemini API key, and run:
 
 ```bash
 RUN_DB_INTEGRATION_TESTS=1 npm test --workspace=server
 ```
 
-This test checks real SQL insertions, filtered cosine retrieval and exclusion
-of legacy or different-model vectors without calling the Gemini API. GitHub
-Actions runs the builds, unit tests and integration test on pull requests and
-pushes to main.
+CI builds both workspaces, starts disposable PostgreSQL/pgvector, runs the
+unit and real-database integration tests, and validates the synthetic
+retrieval benchmark on pushes to main and pull requests.
 
-Source IDs are validated against retrieved chunks; this does **not** prove
-that every statement is entailed by the cited text. Measure retrieval quality
-and answer faithfulness on representative PDFs before tuning the similarity
-threshold or claiming measured accuracy. Exact document-scoped search favors
-recall on modest PDFs; benchmark latency before adopting it for very large
-documents. The optional IVFFlat index is not used by this exact retriever.
+### Reproduce the RAG experiment
 
----
+Use an explicitly designated disposable pgvector database with the updated
+Prisma schema and pgvector SQL setup:
 
-## 🌐 Deployment
+```bash
+RAG_EVAL_DATABASE_URL=postgresql://user:password@localhost:5432/documind_eval \
+  npm run eval:rag --workspace=server -- --assert-fixture
+```
 
-### Backend – Render
-1. Create a new **Web Service** pointing to the `server/` directory.
-2. Build command: `npm run build`
-3. Start command: `node dist/index.js`
-4. Add all environment variables from `.env.example`.
+Fixture mode uses no live Gemini API calls. The evaluator reports recall,
+precision, hit rate, reciprocal rank, empty retrieval on unanswerable
+questions, and per-question rankings for all three modes. To evaluate an
+authorized labeled corpus using real embeddings, add
+`--live --dataset=/absolute/path/to/labels.json` (requires a real Gemini key,
+sends document/query text to Gemini, and may incur costs). Never point
+evaluation at production or commit private datasets. See the
+[dataset format and precautions](docs/rag-evaluation.md#evaluate-your-own-documents).
 
-### Frontend – Vercel
-1. Import the repo and set **Root Directory** to `client/`.
-2. Framework preset: **Vite**.
-3. Set `VITE_API_URL` if the backend is on a different domain and update `vite.config.ts`.
+## API reference
 
-### Database – Neon / Supabase / Railway
-Use any managed PostgreSQL service that supports the **pgvector** extension.
+All endpoints are prefixed with `/api`. Document and conversation endpoints
+require an authenticated session and enforce ownership checks.
 
----
+| Method | Endpoint | Purpose |
+| :--- | :--- | :--- |
+| GET | `/health` | Server health |
+| POST | `/auth/register` | Create account |
+| POST | `/auth/login` | Log in |
+| POST | `/auth/logout` | Log out |
+| GET | `/auth/me` | Current user |
+| POST | `/documents/upload` | Upload PDF as multipart form data |
+| GET | `/documents` | List documents |
+| GET | `/documents/:id` | Document details |
+| DELETE | `/documents/:id` | Delete document and associated data |
+| POST | `/documents/:id/summary` | Generate summary |
+| POST | `/conversations` | Create conversation |
+| GET | `/conversations` | List conversations |
+| GET | `/conversations/:id` | Conversation details |
+| DELETE | `/conversations/:id` | Delete conversation |
+| GET | `/conversations/:id/messages` | Get messages |
+| POST | `/conversations/:id/messages` | Send a question and trigger RAG |
 
-## 🔒 Security Highlights
+## Security and deployment
 
-- Passwords hashed with bcrypt (12 rounds)
-- Session tokens signed with HMAC-SHA256 and stored in HTTP-only cookies
-- File MIME type and size checks (file signature validation not yet implemented)
-- Parameterized Prisma and pgvector queries
-- Helmet security headers
-- Rate limiting on all routes (stricter on auth endpoints)
-- CORS restricted to `CLIENT_URL`
-- API keys never exposed to the frontend
+- Signed HTTP-only session cookies, bcrypt password hashing, parameterized SQL,
+  request validation, Helmet and rate limiting.
+- Upload MIME and size checks; file-signature validation and OCR are not yet
+  implemented.
+- Document text and queries are sent to the configured Gemini API during
+  indexing and Q&A. Only upload files you have permission to process.
+- Retrieved document text and conversation history are treated as untrusted
+  context in generation instructions; this is not a guarantee against prompt
+  injection or hallucinations.
 
----
+For deployment, build the server and client from the repository root using
+the workspace scripts. Serve the generated Vite output, run the server
+with `npm run start --workspace=server`, use HTTPS, configure persistent PDF
+storage and a PostgreSQL provider supporting pgvector, and set the server
+environment securely. Prefer a same-site setup or reverse proxy for
+authenticated requests (the current session cookie uses `SameSite=Lax` and is
+secure in production). When configuring a separate frontend API URL, set
+`VITE_API_URL` to the full API base including `/api` and verify credentials/CORS.
+Live deployment and end-to-end Gemini verification are still pending.
 
-## 📋 Development Phases
+## Roadmap
 
-- [x] **Phase 1**: Project setup, monorepo, TypeScript, Prisma schema, Vite config
-- [x] **Phase 2**: Authentication (register, login, logout, session)
-- [x] **Phase 3**: PDF upload, text extraction, chunking
-- [x] **Phase 4**: Gemini integration, basic chat (live API verification pending)
-- [x] **Phase 5**: Custom RAG pipeline, embeddings, pgvector search, citation ID validation
-- [ ] **Phase 6**: Summaries and chat history implemented; complete database/API verification and deploy
+- [x] Account sessions, PDF ingestion, document library, chat and summaries
+- [x] Custom document-scoped semantic RAG with page citation-ID validation
+- [x] BM25 + reciprocal rank fusion and reproducible retrieval evaluation
+- [x] Opt-in evidence reranking and labeled-corpus evaluation
+- [ ] Live Gemini evaluation on representative PDFs and citation faithfulness scoring
+- [ ] Follow-up question rewriting and prompt-injection regression evaluation
+- [ ] Retrieval latency and API-cost benchmarks
+- [ ] Production deployment, observability, and verified end-to-end demo
 
----
+## License
 
-## 📝 License
-
-MIT
-
+MIT (as previously stated in this README; a standalone license file has not
+been added).
