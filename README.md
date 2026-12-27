@@ -46,7 +46,7 @@ how to use a labeled corpus of your own.
 
 | Capability | Implementation |
 | :--- | :--- |
-| Document ingestion | Drag-and-drop PDF upload (20 MB default), page-aware extraction and overlapping, sentence-aware chunks |
+| Document ingestion | Drag-and-drop PDF upload (20 MB default), PDF header checks, page-aware extraction and overlapping, sentence-aware chunks |
 | Document Q&A | Semantic retrieval, optional BM25 hybrid search, local reranking and Gemini generation |
 | Page-level citations | Structured context IDs validated against returned chunks, mapped to source page and chunk index |
 | AI summaries | Short overview, detailed summary, and key points |
@@ -323,8 +323,9 @@ require an authenticated session and enforce ownership checks.
 
 - Signed HTTP-only session cookies, bcrypt password hashing, parameterized SQL,
   request validation, Helmet and rate limiting.
-- Upload MIME and size checks; file-signature validation and OCR are not yet
-  implemented.
+- Upload MIME, size and PDF header checks reject obvious non-PDF files before
+  indexing. A file must begin with a PDF version header; this is not full PDF
+  validation, malware scanning, or OCR.
 - Document text and queries are sent to the configured Gemini API during
   indexing and Q&A. Only upload files you have permission to process.
 - Retrieved document text and conversation history are treated as untrusted
