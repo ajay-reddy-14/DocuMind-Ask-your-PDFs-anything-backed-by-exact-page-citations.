@@ -19,9 +19,7 @@ if (savedTheme === 'dark') {
 export default function App() {
   return (
     <AuthProvider>
-      <div className="min-h-screen flex flex-col">
-        <Navbar />
-        <main className="flex-1">
+      <Navbar>
           <Routes>
             {/* Public */}
             <Route path="/" element={<LandingPage />} />
@@ -65,8 +63,7 @@ export default function App() {
             {/* Fallback */}
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
-        </main>
-      </div>
+        </Navbar>
     </AuthProvider>
   );
 }
