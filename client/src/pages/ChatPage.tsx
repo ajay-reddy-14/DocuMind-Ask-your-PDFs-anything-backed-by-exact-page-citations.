@@ -1,59 +1,29 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { Send, Loader2, AlertCircle, FileText, MessageSquare, Trash2, ArrowLeft, BookOpen } from 'lucide-react';
+import { Send, Loader2, AlertCircle, FileText, Trash2, ArrowLeft, BookOpen, Sparkles, ArrowUpRight } from 'lucide-react';
 import { conversationService } from '../services/conversation.service';
 import type { Conversation, Message, MessageSource } from '../types';
 
 function SourceTag({ source }: { source: MessageSource }) {
-  return (
-    <span className="inline-flex items-center gap-1 rounded-md bg-gray-100 dark:bg-gray-800 px-2 py-0.5 text-xs text-gray-600 dark:text-gray-400 font-medium">
-      <BookOpen className="h-3 w-3" />
-      {source.documentTitle} · Page {source.pageNumber}
-    </span>
-  );
+  return <span className="inline-flex max-w-full items-center gap-1.5 rounded-lg border border-brand-100 bg-brand-50 px-2.5 py-1.5 text-xs font-medium text-brand-700 dark:border-brand-900 dark:bg-brand-900/30 dark:text-brand-200">
+    <BookOpen size={13} className="shrink-0"/><span className="break-words">{source.documentTitle} · Page {source.pageNumber}</span>
+  </span>;
 }
 
 function ChatMessage({ message }: { message: Message }) {
   const isUser = message.role === 'USER';
-
-  return (
-    <div className={`flex gap-3 ${isUser ? 'flex-row-reverse' : ''}`}>
-      <div
-        className={`h-8 w-8 rounded-full flex items-center justify-center flex-shrink-0 text-xs font-semibold ${
-          isUser
-            ? 'bg-brand-600 text-white'
-            : 'bg-gray-200 dark:bg-gray-700 text-gray-600 dark:text-gray-300'
-        }`}
-      >
-        {isUser ? 'You' : 'AI'}
-      </div>
-
-      <div className={`max-w-[80%] ${isUser ? 'items-end' : 'items-start'} flex flex-col gap-1`}>
-        <div
-          className={`rounded-2xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
-            isUser
-              ? 'bg-brand-600 text-white rounded-tr-sm'
-              : 'bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-gray-100 rounded-tl-sm'
-          }`}
-        >
-          {message.content}
-        </div>
-
-        {/* Source citations */}
-        {!isUser && message.sources && message.sources.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 mt-1">
-            {message.sources.map((s, i) => (
-              <SourceTag key={i} source={s} />
-            ))}
-          </div>
-        )}
-
-        <span className="text-xs text-gray-400 dark:text-gray-500 px-1">
-          {new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-        </span>
-      </div>
+  return <article className={'flex items-start gap-3 '+ (isUser ? 'flex-row-reverse' : '')}>
+    <div className={'grid h-9 w-9 shrink-0 place-items-center rounded-xl text-xs font-semibold '+(isUser ? 'bg-brand-600 text-white' : 'bg-brand-50 text-brand-600 dark:bg-brand-900/40 dark:text-brand-300')}>{isUser ? 'You' : <Sparkles size={18}/>}</div>
+    <div className={'flex min-w-0 max-w-[88%] flex-col gap-1.5 '+(isUser ? 'items-end' : 'items-start')}>
+      <span className="text-xs font-semibold text-gray-600 dark:text-gray-400">{isUser ? 'You' : 'DocuMind'}</span>
+      <div className={'max-w-full whitespace-pre-wrap break-words rounded-2xl px-4 py-3 text-sm leading-[1.75] '+(isUser ? 'rounded-tr-sm bg-brand-600 text-white' : 'rounded-tl-sm border border-gray-200 bg-white text-gray-800 dark:border-gray-800 dark:bg-[#181c27] dark:text-gray-100')}>{message.content}</div>
+      {!isUser && message.sources && message.sources.length > 0 && <div className="w-full rounded-xl border border-gray-200 bg-white p-3 dark:border-gray-800 dark:bg-[#181c27]">
+        <p className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-gray-600 dark:text-gray-400"><BookOpen size={13}/> Source pages</p>
+        <div className="flex flex-wrap gap-1.5">{message.sources.map((source, i) => <SourceTag key={i} source={source}/>)}</div>
+      </div>}
+      <span className="text-[11px] text-gray-500 dark:text-gray-400">{new Date(message.createdAt).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'})}</span>
     </div>
-  );
+  </article>;
 }
 
 export function ChatPage() {
@@ -82,6 +52,7 @@ export function ChatPage() {
 
   useEffect(() => {
     setLoading(true);
+    setError('');
     fetchData().catch((e) => setError(e.message)).finally(() => setLoading(false));
   }, [fetchData]);
 
@@ -93,6 +64,7 @@ export function ChatPage() {
     if (!input.trim() || sending || !conversationId) return;
     const content = input.trim();
     setInput('');
+    if (textareaRef.current) textareaRef.current.style.height = 'auto';
     setSending(true);
     setError('');
 
@@ -125,7 +97,7 @@ export function ChatPage() {
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault();
       handleSend();
     }
@@ -151,107 +123,39 @@ export function ChatPage() {
   }
 
   return (
-    <div className="flex h-[calc(100vh-56px)] flex-col">
-      {/* Header */}
-      <div className="border-b border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950 px-4 py-3 flex items-center gap-3">
-        <button
-          onClick={() => navigate(-1)}
-          className="rounded-md p-1.5 text-gray-500 hover:text-gray-700 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
-        >
-          <ArrowLeft className="h-4 w-4" />
-        </button>
-
-        <div className="flex-1 min-w-0">
-          <h1 className="font-semibold text-sm text-gray-900 dark:text-white truncate">
-            {conversation?.title ?? 'Chat'}
-          </h1>
-          {conversation?.document && (
-            <Link
-              to={`/documents/${conversation.document.id}`}
-              className="flex items-center gap-1 text-xs text-gray-400 hover:text-brand-600 transition-colors mt-0.5"
-            >
-              <FileText className="h-3 w-3" />
-              {conversation.document.title}
-            </Link>
-          )}
+    <div className="chat-shell">
+      <header className="flex items-center gap-3 border-b border-gray-200 bg-white px-3 py-4 sm:px-7 dark:border-gray-800 dark:bg-[#181c27]">
+        <button onClick={() => navigate(conversation?.documentId ? '/documents/' + conversation.documentId : '/documents')} className="icon-button" aria-label="Back to document"><ArrowLeft size={19}/></button>
+        <span className="file-icon hidden sm:grid"><FileText size={19}/></span>
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-base font-semibold">{conversation?.title ?? 'Chat'}</h1>
+          {conversation?.document && <Link to={'/documents/'+conversation.document.id} className="mt-1 flex items-center gap-1 truncate text-xs text-gray-500 hover:text-brand-600 dark:text-gray-400 dark:hover:text-brand-300">{conversation.document.title}<ArrowUpRight size={12} className="shrink-0"/></Link>}
         </div>
+        <button onClick={handleDelete} disabled={!conversation} className="icon-button hover:text-red-600 dark:hover:text-red-400 disabled:opacity-40" aria-label="Delete conversation" title="Delete conversation"><Trash2 size={18}/></button>
+      </header>
 
-        <button
-          onClick={handleDelete}
-          className="rounded-md p-1.5 text-gray-400 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
-          title="Delete conversation"
-        >
-          <Trash2 className="h-4 w-4" />
-        </button>
-      </div>
-
-      {/* Messages */}
-      <div className="flex-1 overflow-y-auto px-4 py-6 space-y-6">
-        {error && (
-          <div className="flex items-center gap-2 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 px-4 py-3 text-sm text-red-700 dark:text-red-400">
-            <AlertCircle className="h-4 w-4 flex-shrink-0" />
-            {error}
-          </div>
-        )}
-
-        {messages.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full text-center text-gray-400 dark:text-gray-500 py-16">
-            <MessageSquare className="h-12 w-12 mb-3 opacity-30" />
-            <p className="text-sm">Ask anything about this document.</p>
-            <p className="text-xs mt-1 max-w-xs">
-              Tip: Try "Summarize this document", "What are the main findings?" or "Explain the methodology."
-            </p>
-          </div>
-        ) : (
-          messages.map((msg) => <ChatMessage key={msg.id} message={msg} />)
-        )}
-
-        {sending && (
-          <div className="flex gap-3">
-            <div className="h-8 w-8 rounded-full bg-gray-200 dark:bg-gray-700 flex items-center justify-center flex-shrink-0">
-              <Loader2 className="h-4 w-4 animate-spin text-gray-500" />
+      <div className="min-h-0 flex-1 overflow-y-auto px-3 py-6 sm:px-7 sm:py-8">
+        <div className="mx-auto flex min-h-full max-w-[800px] flex-col gap-6">
+          {error && <div role="alert" className="flex items-center gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-800 dark:bg-red-900/20 dark:text-red-400"><AlertCircle size={17} className="shrink-0"/>{error}</div>}
+          {messages.length === 0 && conversation ? <div className="flex flex-1 flex-col items-center justify-center py-7 text-center">
+            <div className="mb-5 grid h-14 w-14 place-items-center rounded-2xl bg-brand-50 text-brand-600 dark:bg-brand-900/40 dark:text-brand-300"><Sparkles size={28}/></div>
+            <h2 className="text-xl font-semibold tracking-tight sm:text-2xl">Ask about your document</h2>
+            <p className="mt-2 max-w-md text-sm leading-relaxed text-gray-500 dark:text-gray-400">Start with a question or choose one of these prompts.</p>
+            <div className="mt-6 grid w-full max-w-lg gap-2 sm:grid-cols-2">
+              {['Summarize this document','What are the main findings?','Explain the methodology','What are the key takeaways?'].map(prompt => <button key={prompt} className="flex items-center justify-between gap-2 rounded-xl border border-gray-200 bg-white p-3 text-left text-sm font-medium hover:border-brand-300 hover:bg-brand-50 dark:border-gray-700 dark:bg-[#181c27] dark:hover:bg-brand-900/20" onClick={() => {setInput(prompt);textareaRef.current?.focus();}}>{prompt}<ArrowUpRight size={15} className="shrink-0 text-brand-500"/></button>)}
             </div>
-            <div className="rounded-2xl rounded-tl-sm bg-gray-100 dark:bg-gray-800 px-4 py-3 text-sm text-gray-500 dark:text-gray-400">
-              Thinking…
-            </div>
-          </div>
-        )}
-
-        <div ref={bottomRef} />
-      </div>
-
-      {/* Input */}
-      <div className="border-t border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-950 px-4 py-3">
-        <div className="mx-auto max-w-3xl flex items-end gap-3">
-          <textarea
-            ref={textareaRef}
-            rows={1}
-            value={input}
-            onChange={(e) => {
-              setInput(e.target.value);
-              // Auto-resize
-              e.target.style.height = 'auto';
-              e.target.style.height = `${Math.min(e.target.scrollHeight, 160)}px`;
-            }}
-            onKeyDown={handleKeyDown}
-            placeholder="Ask a question… (Enter to send, Shift+Enter for new line)"
-            disabled={sending}
-            className="input flex-1 resize-none py-2.5 min-h-[42px]"
-          />
-          <button
-            onClick={handleSend}
-            disabled={!input.trim() || sending}
-            className="btn-primary flex-shrink-0 px-3 py-2.5"
-            aria-label="Send message"
-          >
-            {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-          </button>
+          </div> : messages.map(msg => <ChatMessage key={msg.id} message={msg}/>)}
+          {sending && <div role="status" className="flex items-center gap-3 text-sm text-gray-500 dark:text-gray-400"><span className="grid h-9 w-9 place-items-center rounded-xl bg-brand-50 text-brand-600 dark:bg-brand-900/40"><Loader2 size={18} className="animate-spin"/></span>Searching document and preparing an answer…</div>}
+          <div ref={bottomRef}/>
         </div>
-        <p className="text-center text-xs text-gray-400 dark:text-gray-600 mt-1.5">
-          Answers are grounded in the document content. Always verify important information.
-        </p>
+      </div>
+      <div className="shrink-0 border-t border-gray-200 bg-[#f7f8fc] px-3 pb-3 pt-3 dark:border-gray-800 dark:bg-[#10121a] sm:px-7">
+        <div className="mx-auto flex max-w-[800px] items-end gap-2 rounded-2xl border border-gray-200 bg-white p-2 shadow-sm focus-within:border-brand-400 focus-within:ring-2 focus-within:ring-brand-200 dark:border-gray-700 dark:bg-[#181c27] dark:focus-within:ring-brand-900">
+          <textarea ref={textareaRef} rows={1} value={input} onChange={e => {setInput(e.target.value);e.target.style.height='auto';e.target.style.height=Math.min(e.target.scrollHeight,160)+'px';}} onKeyDown={handleKeyDown} placeholder="Ask a question about this PDF…" aria-label="Your question" disabled={sending || !conversation} className="min-h-[42px] flex-1 resize-none border-0 bg-transparent px-3 py-2.5 text-sm text-gray-900 outline-none placeholder:text-gray-400 focus-visible:outline-none dark:text-gray-100"/>
+          <button onClick={handleSend} disabled={!input.trim() || sending || !conversation} className="btn-primary h-10 w-10 shrink-0 p-0" aria-label="Send message">{sending ? <Loader2 size={18} className="animate-spin"/> : <Send size={18}/>}</button>
+        </div>
+        <p className="mt-2 text-center text-xs text-gray-500 dark:text-gray-400">Verify important answers using the source pages. <span className="hidden sm:inline">Enter to send · Shift+Enter for a new line</span></p>
       </div>
     </div>
   );
 }
-

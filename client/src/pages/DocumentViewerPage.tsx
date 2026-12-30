@@ -7,6 +7,7 @@ import {
 import { documentService } from '../services/document.service';
 import { conversationService } from '../services/conversation.service';
 import type { Document, DocumentSummary } from '../types';
+import { DocumentStatus } from '../components/DocumentStatus';
 
 function formatBytes(b: number) {
   if (b < 1024 * 1024) return `${(b / 1024).toFixed(1)} KB`;
@@ -72,9 +73,13 @@ export function DocumentViewerPage() {
   };
 
   const handleCopy = async (text: string) => {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setSummaryError('Could not copy the summary. You can select and copy the text manually.');
+    }
   };
 
   if (loading) {
@@ -97,9 +102,9 @@ export function DocumentViewerPage() {
   const isReady = doc.status === 'PROCESSED';
 
   return (
-    <div className="mx-auto max-w-4xl px-4 sm:px-6 py-8 animate-fade-in">
+    <div className="page-shell animate-fade-in">
       {/* Breadcrumb */}
-      <nav className="flex items-center gap-1 text-sm text-gray-400 mb-6">
+      <nav className="flex items-center gap-1 text-sm text-gray-500 dark:text-gray-400 mb-6">
         <span
           onClick={() => navigate('/documents')}
           className="hover:text-gray-700 dark:hover:text-gray-300 cursor-pointer transition-colors"
@@ -110,16 +115,17 @@ export function DocumentViewerPage() {
         <span className="text-gray-700 dark:text-gray-300 truncate max-w-xs">{doc.title}</span>
       </nav>
 
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="mb-7"><h1 className="page-title break-words">{doc.title}</h1><p className="page-description">Document details, chat and AI summaries.</p></div>
+      <div className="grid gap-6 xl:grid-cols-3">
         {/* Info panel */}
-        <div className="lg:col-span-1 space-y-4">
+        <div className="xl:col-span-1 space-y-4">
           <div className="card">
             <div className="flex items-center gap-3 mb-4">
               <div className="rounded-lg bg-brand-100 dark:bg-brand-900/30 p-3">
                 <FileText className="h-6 w-6 text-brand-600" />
               </div>
               <div className="min-w-0">
-                <h1 className="font-semibold text-gray-900 dark:text-white truncate">{doc.title}</h1>
+                <h2 className="font-semibold text-gray-900 dark:text-white">Document information</h2>
                 <p className="text-xs text-gray-400 dark:text-gray-500 truncate">{doc.originalFileName}</p>
               </div>
             </div>
@@ -128,17 +134,7 @@ export function DocumentViewerPage() {
               <div className="flex justify-between">
                 <dt className="text-gray-500 dark:text-gray-400">Status</dt>
                 <dd>
-                  <span
-                    className={`badge ${
-                      isReady
-                        ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400'
-                        : doc.status === 'FAILED'
-                        ? 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400'
-                        : 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400'
-                    }`}
-                  >
-                    {doc.status}
-                  </span>
+                  <DocumentStatus status={doc.status}/>
                 </dd>
               </div>
               <div className="flex justify-between">
@@ -205,7 +201,7 @@ export function DocumentViewerPage() {
         </div>
 
         {/* Summary panel */}
-        <div className="lg:col-span-2">
+        <div className="xl:col-span-2">
           {summaryError && (
             <div className="mb-4 flex items-center gap-2 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 px-4 py-3 text-sm text-red-700 dark:text-red-400">
               <AlertCircle className="h-4 w-4" />
@@ -214,9 +210,9 @@ export function DocumentViewerPage() {
           )}
 
           {summary ? (
-            <div className="card space-y-5">
+            <div className="card space-y-6">
               <div className="flex items-center justify-between">
-                <h2 className="font-semibold text-gray-900 dark:text-white">Summary</h2>
+                <h2 className="section-title">Document summary</h2>
                 <button
                   onClick={() =>
                     handleCopy(
@@ -255,9 +251,10 @@ export function DocumentViewerPage() {
               )}
             </div>
           ) : (
-            <div className="card flex flex-col items-center justify-center py-20 text-center text-gray-400 dark:text-gray-500">
-              <BookOpen className="h-12 w-12 mb-3 opacity-30" />
-              <p className="text-sm">
+            <div className="card flex min-h-[320px] flex-col items-center justify-center py-14 text-center">
+              <div className="file-icon mb-4"><BookOpen size={23}/></div>
+              <h2 className="section-title mb-2">Document summary</h2>
+              <p className="max-w-sm text-sm text-gray-500 dark:text-gray-400">
                 {isReady
                   ? 'Click "Generate summary" to get an AI-powered overview of this document.'
                   : 'Summary will be available once the document is processed.'}

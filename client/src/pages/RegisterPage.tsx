@@ -32,17 +32,17 @@ export function RegisterPage() {
   };
 
   return (
-    <div className="flex min-h-[calc(100vh-56px)] items-center justify-center px-4 py-16 bg-gray-50 dark:bg-gray-950">
-      <div className="w-full max-w-sm">
+    <div className="flex min-h-[calc(100dvh-64px)] items-center justify-center px-4 py-16 bg-[#f7f8fc] dark:bg-[#10121a]">
+      <div className="w-full max-w-md">
         <div className="text-center mb-8">
-          <FileText className="mx-auto h-10 w-10 text-brand-600 mb-3" />
-          <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Create your account</h1>
+          <div className="mx-auto mb-4 grid h-12 w-12 place-items-center rounded-2xl bg-brand-600 text-white shadow-sm"><FileText size={24}/></div>
+          <h1 className="text-[28px] font-semibold tracking-tight text-gray-900 dark:text-white">Create your account</h1>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">Start chatting with your documents</p>
         </div>
 
-        <form onSubmit={handleSubmit} className="card space-y-4">
+        <form onSubmit={handleSubmit} className="card space-y-5 p-6 sm:p-8">
           {error && (
-            <div className="rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 px-4 py-3 text-sm text-red-700 dark:text-red-400">
+            <div role="alert" className="rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-800 px-4 py-3 text-sm text-red-700 dark:text-red-400">
               {error}
             </div>
           )}
