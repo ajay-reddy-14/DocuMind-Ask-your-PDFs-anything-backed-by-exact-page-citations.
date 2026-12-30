@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { Send, Loader2, AlertCircle, FileText, Trash2, ArrowLeft, BookOpen, Sparkles, ArrowUpRight } from 'lucide-react';
+import { VoiceInput } from '../components/VoiceInput';
 import { conversationService } from '../services/conversation.service';
 import type { Conversation, Message, MessageSource } from '../types';
 
@@ -35,6 +36,7 @@ export function ChatPage() {
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [input, setInput] = useState('');
+  const [voiceBusy, setVoiceBusy] = useState(false);
   const [error, setError] = useState('');
 
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -61,7 +63,7 @@ export function ChatPage() {
   }, [messages]);
 
   const handleSend = async () => {
-    if (!input.trim() || sending || !conversationId) return;
+    if (!input.trim() || sending || voiceBusy || !conversationId) return;
     const content = input.trim();
     setInput('');
     if (textareaRef.current) textareaRef.current.style.height = 'auto';
@@ -150,9 +152,11 @@ export function ChatPage() {
         </div>
       </div>
       <div className="shrink-0 border-t border-gray-200 bg-[#f7f8fc] px-3 pb-3 pt-3 dark:border-gray-800 dark:bg-[#10121a] sm:px-7">
+        <VoiceInput key={conversationId} disabled={sending || !conversation} onBusy={setVoiceBusy}
+          onTranscript={text => { setInput(previous => previous.trim() ? previous.trimEnd() + ' ' + text : text); textareaRef.current?.focus(); }}/>
         <div className="mx-auto flex max-w-[800px] items-end gap-2 rounded-2xl border border-gray-200 bg-white p-2 shadow-sm focus-within:border-brand-400 focus-within:ring-2 focus-within:ring-brand-200 dark:border-gray-700 dark:bg-[#181c27] dark:focus-within:ring-brand-900">
           <textarea ref={textareaRef} rows={1} value={input} onChange={e => {setInput(e.target.value);e.target.style.height='auto';e.target.style.height=Math.min(e.target.scrollHeight,160)+'px';}} onKeyDown={handleKeyDown} placeholder="Ask a question about this PDF…" aria-label="Your question" disabled={sending || !conversation} className="min-h-[42px] flex-1 resize-none border-0 bg-transparent px-3 py-2.5 text-sm text-gray-900 outline-none placeholder:text-gray-400 focus-visible:outline-none dark:text-gray-100"/>
-          <button onClick={handleSend} disabled={!input.trim() || sending || !conversation} className="btn-primary h-10 w-10 shrink-0 p-0" aria-label="Send message">{sending ? <Loader2 size={18} className="animate-spin"/> : <Send size={18}/>}</button>
+          <button onClick={handleSend} disabled={!input.trim() || sending || voiceBusy || !conversation} className="btn-primary h-10 w-10 shrink-0 p-0" aria-label="Send message">{sending ? <Loader2 size={18} className="animate-spin"/> : <Send size={18}/>}</button>
         </div>
         <p className="mt-2 text-center text-xs text-gray-500 dark:text-gray-400">Verify important answers using the source pages. <span className="hidden sm:inline">Enter to send · Shift+Enter for a new line</span></p>
       </div>
