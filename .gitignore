@@ -14,3 +14,5 @@ coverage/
 prisma/migrations/*.sql
 !prisma/migrations/migration_lock.toml
 
+# Locally downloaded, pinned TinyASR runtime and model assets
+client/public/tinyasr/

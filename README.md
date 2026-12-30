@@ -255,6 +255,10 @@ from retrieval. Re-upload the affected PDFs to generate compatible embeddings;
 never relabel old vectors as vectors from a new model. Updating source code
 does not automatically replace values in an existing `.env`.
 
+## Optional local voice input
+
+Ask questions by microphone using TinyASR in English, Hindi or Telugu. Follow the [voice setup guide](docs/voice-input.md) to install the pinned local assets before building the frontend. Recordings remain on the device; submitted text uses the existing Gemini RAG pipeline.
+
 ## Testing
 
 ```bash
