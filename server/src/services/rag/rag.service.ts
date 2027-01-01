@@ -57,10 +57,12 @@ class RagService {
     });
     const documentTitle = document?.title ?? 'Document';
 
+    // The current question is supplied separately and is persisted only
+    // after generation succeeds. Keep up to six prior messages.
     const recentMessages = await prisma.message.findMany({
       where: { conversationId },
       orderBy: { createdAt: 'desc' },
-      take: 7,
+      take: 6,
       select: { role: true, content: true },
     });
 
@@ -84,7 +86,7 @@ class RagService {
       contents: JSON.stringify({
         documentTitle,
         contexts,
-        recentConversation: recentMessages.slice(1).reverse(),
+        recentConversation: recentMessages.reverse(),
         question,
       }),
       config: {
