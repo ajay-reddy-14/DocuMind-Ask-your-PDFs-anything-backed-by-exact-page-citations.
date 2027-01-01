@@ -124,16 +124,9 @@ export const sendMessage = asyncHandler(async (req: Request, res: Response) => {
     );
   }
 
-  // Save the user's message
-  await prisma.message.create({
-    data: {
-      conversationId,
-      role: 'USER',
-      content,
-    },
-  });
-
-  // Lazy-load the RAG service so AI libraries are only loaded when needed
+  // Generate before opening a database transaction. A failed AI request
+  // must not leave an unanswered user message in chat history.
+  const questionCreatedAt = new Date();
   const { ragService } = await import('../services/rag/rag.service');
   const { answer, sources } = await ragService.answerQuestion(
     conversation.document.id,
@@ -141,20 +134,36 @@ export const sendMessage = asyncHandler(async (req: Request, res: Response) => {
     content
   );
 
-  // Save the assistant's response
-  const assistantMessage = await prisma.message.create({
-    data: {
-      conversationId,
-      role: 'ASSISTANT',
-      content: answer,
-      sources: sources as unknown as import('@prisma/client').Prisma.InputJsonValue,
-    },
-  });
+  // Explicit timestamps preserve user-before-assistant ordering even when
+  // PostgreSQL uses the same default timestamp for transaction inserts.
+  const answerCreatedAt = new Date(Math.max(Date.now(), questionCreatedAt.getTime() + 1));
 
-  // Bump updatedAt on the conversation
-  await prisma.conversation.update({
-    where: { id: conversationId },
-    data: { updatedAt: new Date() },
+  const assistantMessage = await prisma.$transaction(async (tx) => {
+    await tx.message.create({
+      data: {
+        conversationId,
+        role: 'USER',
+        content,
+        createdAt: questionCreatedAt,
+      },
+    });
+
+    const assistant = await tx.message.create({
+      data: {
+        conversationId,
+        role: 'ASSISTANT',
+        content: answer,
+        sources: sources as unknown as import('@prisma/client').Prisma.InputJsonValue,
+        createdAt: answerCreatedAt,
+      },
+    });
+
+    await tx.conversation.update({
+      where: { id: conversationId },
+      data: { updatedAt: new Date() },
+    });
+
+    return assistant;
   });
 
   successResponse(res, assistantMessage, 201);

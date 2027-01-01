@@ -46,7 +46,6 @@ describe('RagService', () => {
     (vectorStoreService.retrieve as jest.Mock).mockResolvedValue(chunks);
     (prisma.document.findUnique as jest.Mock).mockResolvedValue({ title: 'Architecture Spec' });
     (prisma.message.findMany as jest.Mock).mockResolvedValue([
-      { role: 'USER', content: 'Current question' },
       { role: 'ASSISTANT', content: 'Previous answer' },
       { role: 'USER', content: 'Previous question' },
     ]);
@@ -79,6 +78,13 @@ describe('RagService', () => {
 
     const callArg = mockGenerateContent.mock.calls[0][0];
     const prompt = JSON.parse(callArg.contents);
+    expect(prisma.message.findMany).toHaveBeenCalledWith({
+      where: { conversationId: 'conv-1' },
+      orderBy: { createdAt: 'desc' },
+      take: 6,
+      select: { role: true, content: true },
+    });
+    expect(prompt.question).toBe('Current question');
     expect(prompt.recentConversation).toEqual([
       { role: 'USER', content: 'Previous question' },
       { role: 'ASSISTANT', content: 'Previous answer' },
