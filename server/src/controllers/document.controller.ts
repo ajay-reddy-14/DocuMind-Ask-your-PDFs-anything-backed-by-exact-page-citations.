@@ -7,6 +7,37 @@ import { successResponse } from '../utils/response';
 import { AppError } from '../middleware/errorHandler';
 import { documentProcessingService } from '../services/documents/documentProcessing.service';
 
+/**
+ * The multipart MIME type is supplied by the client and can be spoofed.
+ * Check the first eight bytes of the stored file before creating a document
+ * or scheduling PDF extraction. This is not full PDF validation.
+ */
+async function validateUploadedPdf(filePath: string): Promise<void> {
+  try {
+    const file = await fs.promises.open(filePath, 'r');
+    try {
+      const header = Buffer.alloc(8);
+      const { bytesRead } = await file.read(header, 0, header.length, 0);
+      // Use latin1 rather than ASCII so high bits cannot be stripped from
+      // arbitrary binary bytes during the signature comparison.
+      if (bytesRead !== header.length || !/^%PDF-[0-9]\.[0-9]$/.test(header.toString('latin1'))) {
+        throw new AppError('Invalid PDF file. Please upload a file with a valid PDF header.', 400);
+      }
+    } finally {
+      await file.close();
+    }
+  } catch (err) {
+    // Multer has already written the file. Remove rejected uploads without
+    // masking the original validation or I/O error if cleanup itself fails.
+    try {
+      await fs.promises.rm(filePath, { force: true });
+    } catch (cleanupError) {
+      console.error('Could not remove rejected PDF upload:', cleanupError);
+    }
+    throw err;
+  }
+}
+
 // POST /api/documents/upload
 export const uploadDocument = asyncHandler(async (req: Request, res: Response) => {
   if (!req.file) {
@@ -14,7 +45,8 @@ export const uploadDocument = asyncHandler(async (req: Request, res: Response) =
   }
 
   const userId = req.userId!;
-  const { originalname, filename, size, path: filePath } = req.file;
+  const { originalname, size, path: filePath } = req.file;
+  await validateUploadedPdf(filePath);
 
   // Create the document record (status: PENDING initially)
   const document = await prisma.document.create({
